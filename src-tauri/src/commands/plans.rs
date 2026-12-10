@@ -55,14 +55,19 @@ pub fn list(conn: &Connection, include_inactive: bool) -> AppResult<Vec<Financin
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-const MAX_INSTALLMENTS: i64 = 240;
+pub(crate) const MAX_INSTALLMENTS: i64 = 240;
 
-fn validate(input: &PlanInput) -> AppResult<String> {
-    if !(1..=MAX_INSTALLMENTS).contains(&input.installments) {
+pub(crate) fn validate_installments(count: i64) -> AppResult<i64> {
+    if !(1..=MAX_INSTALLMENTS).contains(&count) {
         return Err(AppError::validation(format!(
             "La cantidad de cuotas debe estar entre 1 y {MAX_INSTALLMENTS}"
         )));
     }
+    Ok(count)
+}
+
+fn validate(input: &PlanInput) -> AppResult<String> {
+    validate_installments(input.installments)?;
     percent_bp(input.surcharge_bp, "El recargo")?;
     Ok(clean(input.name.clone()).unwrap_or_else(|| format!("{} cuotas", input.installments)))
 }

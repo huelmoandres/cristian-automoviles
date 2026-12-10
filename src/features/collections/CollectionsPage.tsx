@@ -72,7 +72,7 @@ export function CollectionsPage() {
               {plural(due.data.length, "cuota", "cuotas")} · Total
             </span>
             <span className="font-semibold text-slate-900">
-              <MoneyList inline totals={sumByCurrency(due.data, (d) => d.amountCents)} />
+              <MoneyList inline totals={sumByCurrency(due.data, (d) => d.remainingCents)} />
             </span>
           </div>
         )}

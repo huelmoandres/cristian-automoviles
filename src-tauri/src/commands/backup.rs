@@ -465,6 +465,9 @@ pub fn import_backup(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::payments::{self, PaymentInput};
+    use crate::commands::sales::{self, SaleInput};
+    use crate::domain::status::{Currency, PaymentMethod, SaleStatus};
     use crate::state::Session;
     use argon2::{Argon2, PasswordHasher};
 
@@ -639,6 +642,107 @@ mod tests {
         assert_eq!(import(&target, &archive).unwrap(), None);
         assert_eq!(username(&target), "original-user");
         assert!(target.require_auth().is_err());
+    }
+
+    #[test]
+    fn roundtrip_preserves_partial_payments_balance_and_late_fee_decision() {
+        let directory = TempDir::new().unwrap();
+        let source = state(&directory.path().join("source"));
+        let mut conn = source.conn().unwrap();
+        add_user(&conn, "partial-payments-user");
+        conn.execute("INSERT INTO vehicles(id, brand, model, year, condition, sale_price_cents, currency) VALUES(1, 'Toyota', 'Corolla', 2020, 'used', 200000, 'USD')", []).unwrap();
+        conn.execute("INSERT INTO clients(id, first_name, last_name, document_number) VALUES(1, 'Ana', 'Prueba', '12345678')", []).unwrap();
+        let detail = sales::create(
+            &mut conn,
+            SaleInput {
+                client_id: 1,
+                vehicle_id: 1,
+                sale_date: "2026-11-25".into(),
+                currency: Currency::Usd,
+                price_cents: 200_000,
+                down_payment_cents: 0,
+                plan_id: None,
+                installments_count: Some(1),
+                surcharge_bp: Some(0),
+                first_due_date: Some("2026-11-25".into()),
+                late_fee_bp: Some(2000),
+                notes: None,
+            },
+        )
+        .unwrap();
+        let installment_id = detail.installments[0].id;
+        assert_eq!(
+            payments::preview(&conn, installment_id, "2026-11-26")
+                .unwrap()
+                .suggested_late_fee_cents,
+            40_000
+        );
+        for (amount_cents, paid_at) in [(50_000, "2026-11-26"), (30_000, "2026-11-27")] {
+            payments::register(
+                &mut conn,
+                PaymentInput {
+                    installment_id,
+                    paid_at: paid_at.into(),
+                    amount_cents: Some(amount_cents),
+                    late_fee_cents: 0,
+                    method: PaymentMethod::Transfer,
+                    notes: Some("Partial payment backup test".into()),
+                },
+            )
+            .unwrap();
+        }
+        drop(conn);
+        sign_in(&source, "partial-payments-user");
+        let archive = directory.path().join("partial-payments.zip");
+        export(&source, &archive).unwrap();
+        let target = state(&directory.path().join("target"));
+        assert_eq!(import(&target, &archive).unwrap(), None);
+        assert!(target.require_auth().is_err());
+
+        let mut conn = target.conn().unwrap();
+        let restored = sales::detail(&conn, detail.sale.id).unwrap();
+        assert_eq!(restored.payments.len(), 2);
+        assert!(restored
+            .payments
+            .iter()
+            .all(|p| p.installment_id == installment_id
+                && p.method == PaymentMethod::Transfer
+                && p.notes.as_deref() == Some("Partial payment backup test")));
+        assert_eq!(restored.sale.status, SaleStatus::Active);
+        assert_eq!(restored.sale.paid_cents, 80_000);
+        assert_eq!(restored.sale.balance_cents, 120_000);
+        assert_eq!(restored.installments[0].paid_amount_cents, 80_000);
+        assert_eq!(restored.installments[0].remaining_cents, 120_000);
+        assert_eq!(restored.installments[0].paid_at, None);
+        let decisions: Vec<bool> = conn
+            .prepare("SELECT late_fee_assessed FROM payments ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(decisions, vec![true, false]);
+        assert_eq!(
+            payments::preview(&conn, installment_id, "2026-12-01")
+                .unwrap()
+                .suggested_late_fee_cents,
+            0
+        );
+
+        // An automatic zero charge must not become a waiver after removing the first payment.
+        let first_payment = restored
+            .payments
+            .iter()
+            .find(|p| p.amount_cents == 50_000)
+            .unwrap();
+        let reopened = payments::delete(&mut conn, first_payment.id).unwrap();
+        assert_eq!(reopened.sale.balance_cents, 170_000);
+        assert_eq!(
+            payments::preview(&conn, installment_id, "2026-12-01")
+                .unwrap()
+                .suggested_late_fee_cents,
+            40_000
+        );
     }
 
     #[test]

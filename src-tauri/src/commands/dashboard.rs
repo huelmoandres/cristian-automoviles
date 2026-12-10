@@ -81,12 +81,12 @@ pub fn build(conn: &Connection) -> AppResult<Dashboard> {
         overdue: totals(
             overdue
                 .iter()
-                .map(|d| (d.currency, d.installment.amount_cents)),
+                .map(|d| (d.currency, d.installment.remaining_cents)),
         ),
         upcoming_week: totals(
             upcoming
                 .iter()
-                .map(|d| (d.currency, d.installment.amount_cents)),
+                .map(|d| (d.currency, d.installment.remaining_cents)),
         ),
         collected_month: totals(collected.into_iter()),
         pending_late_fees: totals(

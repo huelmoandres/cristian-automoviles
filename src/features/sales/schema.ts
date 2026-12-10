@@ -2,7 +2,7 @@ import { addMonths, format } from "date-fns";
 import { z } from "zod";
 import type { Currency } from "@/bindings/Currency";
 import type { SaleInput } from "@/bindings/SaleInput";
-import { CURRENCY, ISO_DATE_PATTERN, PAYMENT_MODE } from "@/lib/constants";
+import { CURRENCY, ISO_DATE_PATTERN, LIMITS, PAYMENT_MODE } from "@/lib/constants";
 import { todayIso } from "@/lib/format";
 import { emptyToNull, MSG, zv } from "@/lib/validation";
 
@@ -17,6 +17,8 @@ export const saleSchema = z
     /** Pago al contado de una venta financiada (puede ser 0). */
     downPaymentCents: zv.optionalMoney(),
     planId: z.string(),
+    installmentsCount: z.string(),
+    surchargeBp: z.number().nullable(),
     firstDueDate: z.string(),
     lateFeeBp: zv.percentBp(),
     notes: zv.optionalText(),
@@ -24,7 +26,25 @@ export const saleSchema = z
   .superRefine((v, ctx) => {
     if (v.paymentMode === PAYMENT_MODE.CASH) return;
     if (!v.planId) {
-      ctx.addIssue({ code: "custom", path: ["planId"], message: "Elegí un plan de cuotas" });
+      if (
+        !/^\d+$/.test(v.installmentsCount) ||
+        Number(v.installmentsCount) < 1 ||
+        Number(v.installmentsCount) > LIMITS.MAX_INSTALLMENTS
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["installmentsCount"],
+          message: `Ingresá entre 1 y ${LIMITS.MAX_INSTALLMENTS} cuotas`,
+        });
+      }
+      if (
+        v.surchargeBp == null ||
+        !Number.isInteger(v.surchargeBp) ||
+        v.surchargeBp < 0 ||
+        v.surchargeBp > LIMITS.MAX_PERCENT * 100
+      ) {
+        ctx.addIssue({ code: "custom", path: ["surchargeBp"], message: MSG.percentRange });
+      }
     }
     if (!ISO_DATE_PATTERN.test(v.firstDueDate)) {
       ctx.addIssue({ code: "custom", path: ["firstDueDate"], message: MSG.invalidDate });
@@ -45,8 +65,6 @@ export function defaultSale(preset: {
   vehicleId: string | null;
   currency: Currency;
   lateFeeBp: number | null;
-  /** Plan preseleccionado al financiar (el primero activo). */
-  planId: number | null;
 }): SaleValues {
   return {
     clientId: preset.clientId ?? "",
@@ -56,7 +74,9 @@ export function defaultSale(preset: {
     priceCents: null,
     paymentMode: PAYMENT_MODE.FINANCED,
     downPaymentCents: null,
-    planId: preset.planId != null ? String(preset.planId) : "",
+    planId: "",
+    installmentsCount: "",
+    surchargeBp: 0,
     firstDueDate: format(addMonths(new Date(), 1), "yyyy-MM-dd"),
     lateFeeBp: preset.lateFeeBp,
     notes: "",
@@ -70,6 +90,7 @@ export function financedAmount(v: Pick<SaleValues, "priceCents" | "downPaymentCe
 
 export function saleToInput(v: SaleValues): SaleInput {
   const isCash = v.paymentMode === PAYMENT_MODE.CASH;
+  const isCustom = !isCash && !v.planId;
   return {
     clientId: Number(v.clientId),
     vehicleId: Number(v.vehicleId),
@@ -77,7 +98,9 @@ export function saleToInput(v: SaleValues): SaleInput {
     currency: v.currency,
     priceCents: v.priceCents ?? 0,
     downPaymentCents: isCash ? (v.priceCents ?? 0) : (v.downPaymentCents ?? 0),
-    planId: isCash ? null : Number(v.planId),
+    planId: isCash || isCustom ? null : Number(v.planId),
+    installmentsCount: isCustom ? Number(v.installmentsCount) : null,
+    surchargeBp: isCustom ? (v.surchargeBp ?? 0) : null,
     firstDueDate: isCash ? null : v.firstDueDate,
     lateFeeBp: v.lateFeeBp,
     notes: emptyToNull(v.notes),

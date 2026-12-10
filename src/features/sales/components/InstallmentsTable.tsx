@@ -18,7 +18,7 @@ export function InstallmentsTable({
   currency: string;
   onPay?: (installment: Installment) => void;
 }) {
-  // Se cobra en orden: solo la primera cuota impaga tiene el botón.
+  // Collect the earliest unpaid installment first, including any remaining partial balance.
   const nextUnpaidId = installments.find((i) => i.paidAt == null)?.id;
 
   return (
@@ -27,7 +27,9 @@ export function InstallmentsTable({
         <tr>
           <TH className="w-14">N°</TH>
           <TH>Vencimiento</TH>
-          <TH className="text-right">Importe</TH>
+          <TH className="text-right">Importe original</TH>
+          <TH className="text-right">Abonado</TH>
+          <TH className="text-right">Saldo</TH>
           <TH>Estado</TH>
           <TH>Pagada el</TH>
           <TH className="text-right">Recargo</TH>
@@ -37,6 +39,8 @@ export function InstallmentsTable({
       <TBody>
         {installments.map((i) => {
           const overdue = i.status === INSTALLMENT_STATUS.OVERDUE;
+          const remaining = i.remainingCents;
+          const isPartial = i.paidAmountCents > 0 && remaining > 0;
           return (
             <TR key={i.id} className={cn(overdue && "bg-red-50/40")}>
               <TD className="font-medium">{i.number}</TD>
@@ -48,11 +52,21 @@ export function InstallmentsTable({
                   </span>
                 )}
               </TD>
-              <TD className="text-right font-medium">{formatMoney(i.amountCents, currency)}</TD>
+              <TD className="text-right">{formatMoney(i.amountCents, currency)}</TD>
+              <TD className="text-right text-slate-600">
+                {formatMoney(i.paidAmountCents, currency)}
+              </TD>
+              <TD className="text-right font-medium">{formatMoney(remaining, currency)}</TD>
               <TD>
                 <StatusBadge meta={INSTALLMENT_STATUS_META[i.status]} />
+                {isPartial && <div className="mt-1 text-xs text-blue-700">Pago parcial</div>}
               </TD>
-              <TD className="text-slate-600">{formatDate(i.paidAt)}</TD>
+              <TD className="text-slate-600">
+                {formatDate(i.paidAt)}
+                {i.paidAt && i.paidAt < i.dueDate && (
+                  <div className="text-xs text-green-700">Adelantada</div>
+                )}
+              </TD>
               <TD className="text-right">
                 <LateFeeCell installment={i} currency={currency} />
               </TD>

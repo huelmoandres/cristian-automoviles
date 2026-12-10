@@ -2,12 +2,41 @@
 import type { Currency } from "./Currency";
 import type { SaleStatus } from "./SaleStatus";
 
-export type Sale = { id: number, clientId: number, clientName: string, clientDocument: string, vehicleId: number, vehicleLabel: string, saleDate: string, currency: Currency, priceCents: number, downPaymentCents: number, financedCents: number, planId: number | null, planName: string | null, installmentsCount: number, surchargeBp: number, lateFeeBp: number, graceDays: number, totalFinancedCents: number, firstDueDate: string | null, status: SaleStatus, notes: string | null, createdAt: string, paidInstallments: number, overdueInstallments: number, 
-/**
- * Entrega + cuotas pagadas (sin recargos).
- */
-paidCents: number, lateFeesPaidCents: number, 
-/**
- * Suma de cuotas impagas.
- */
-balanceCents: number, overdueCents: number, pendingLateFeesCents: number, nextDueDate: string | null, };
+export type Sale = {
+  id: number;
+  clientId: number;
+  clientName: string;
+  clientDocument: string;
+  vehicleId: number;
+  vehicleLabel: string;
+  saleDate: string;
+  currency: Currency;
+  priceCents: number;
+  downPaymentCents: number;
+  financedCents: number;
+  planId: number | null;
+  planName: string | null;
+  installmentsCount: number;
+  surchargeBp: number;
+  lateFeeBp: number;
+  graceDays: number;
+  totalFinancedCents: number;
+  firstDueDate: string | null;
+  status: SaleStatus;
+  notes: string | null;
+  createdAt: string;
+  paidInstallments: number;
+  overdueInstallments: number;
+  /**
+   * Down payment plus all installment principal collected, including partial payments.
+   */
+  paidCents: number;
+  lateFeesPaidCents: number;
+  /**
+   * Remaining installment principal.
+   */
+  balanceCents: number;
+  overdueCents: number;
+  pendingLateFeesCents: number;
+  nextDueDate: string | null;
+};

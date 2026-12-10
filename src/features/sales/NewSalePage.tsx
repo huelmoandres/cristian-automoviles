@@ -80,7 +80,6 @@ function NewSaleForm({ settings, clients, vehicles, plans }: FormData) {
       vehicleId: params.get(NEW_SALE_PARAMS.vehicleId),
       currency: DEFAULT_CURRENCY,
       lateFeeBp: settings.lateFeeBp,
-      planId: plans[0]?.id ?? null,
     }),
   });
   const values = useWatch({ control });

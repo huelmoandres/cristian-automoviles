@@ -93,6 +93,8 @@ pub fn run() {
             sales::cancel_sale,
             payments::preview_payment,
             payments::register_payment,
+            payments::preview_payments,
+            payments::register_payments,
             payments::delete_payment,
             collections::list_due_installments,
             dashboard::get_dashboard,

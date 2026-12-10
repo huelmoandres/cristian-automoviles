@@ -23,8 +23,12 @@ pub struct SaleInput {
     pub currency: Currency,
     pub price_cents: i64,
     pub down_payment_cents: i64,
-    /// `null` = venta de contado.
+    /// Saved plan, or `null` for custom financing or a cash sale.
     pub plan_id: Option<i64>,
+    /// Custom installment count; `null` uses the saved plan or cash payment.
+    pub installments_count: Option<i64>,
+    /// Custom financing surcharge in basis points; defaults to zero.
+    pub surcharge_bp: Option<i64>,
     pub first_due_date: Option<String>,
     /// `null` = usar el recargo por mora de la configuración.
     pub late_fee_bp: Option<i64>,
@@ -69,6 +73,7 @@ pub struct Installment {
     /// Recargo efectivamente cobrado.
     pub late_fee_cents: i64,
     pub paid_amount_cents: i64,
+    pub remaining_cents: i64,
     pub status: InstallmentStatus,
     pub days_late: i64,
     /// Recargo que correspondería si se pagara hoy (solo cuotas vencidas impagas).
@@ -104,10 +109,10 @@ pub struct Sale {
     // Totales calculados a partir de las cuotas
     pub paid_installments: i64,
     pub overdue_installments: i64,
-    /// Entrega + cuotas pagadas (sin recargos).
+    /// Down payment plus all installment principal collected, including partial payments.
     pub paid_cents: i64,
     pub late_fees_paid_cents: i64,
-    /// Suma de cuotas impagas.
+    /// Remaining installment principal.
     pub balance_cents: i64,
     pub overdue_cents: i64,
     pub pending_late_fees_cents: i64,
@@ -165,8 +170,17 @@ fn compute(conn: &Connection, input: &SaleInput) -> AppResult<Computed> {
         "El recargo por mora",
     )?;
 
-    let Some(plan_id) = input.plan_id else {
-        // Contado: se paga todo en el acto.
+    if input.plan_id.is_some()
+        && (input.installments_count.is_some() || input.surcharge_bp.is_some())
+    {
+        return Err(AppError::validation(
+            "Elegí un plan guardado o cuotas a medida",
+        ));
+    }
+    if input.plan_id.is_none() && input.installments_count.is_none() {
+        if input.surcharge_bp.is_some() {
+            return Err(AppError::validation("Indicá la cantidad de cuotas"));
+        }
         return Ok(Computed {
             sale_date,
             currency,
@@ -181,14 +195,29 @@ fn compute(conn: &Connection, input: &SaleInput) -> AppResult<Computed> {
             late_fee_bp,
             grace_days: config.grace_days,
         });
-    };
-
-    let plan = plans::find(conn, plan_id)?;
-    if !plan.active {
-        return Err(AppError::validation(
-            "El plan de financiación está inactivo",
-        ));
     }
+
+    let (plan, installments_count, surcharge_bp) = match input.plan_id {
+        Some(plan_id) => {
+            let plan = plans::find(conn, plan_id)?;
+            if !plan.active {
+                return Err(AppError::validation(
+                    "El plan de financiación está inactivo",
+                ));
+            }
+            let count = plans::validate_installments(plan.installments)?;
+            let surcharge_bp = percent_bp(plan.surcharge_bp, "El recargo de financiación")?;
+            (Some(plan), count, surcharge_bp)
+        }
+        None => (
+            None,
+            plans::validate_installments(input.installments_count.unwrap_or_default())?,
+            percent_bp(
+                input.surcharge_bp.unwrap_or_default(),
+                "El recargo de financiación",
+            )?,
+        ),
+    };
     if !(0..input.price_cents).contains(&input.down_payment_cents) {
         return Err(AppError::validation(
             "La entrega debe ser menor al precio (para pago total elegí contado)",
@@ -199,17 +228,22 @@ fn compute(conn: &Connection, input: &SaleInput) -> AppResult<Computed> {
         "Vencimiento de la primera cuota",
     )?;
     let financed_cents = input.price_cents - input.down_payment_cents;
-    let total_financed_cents = finance::total_with_surcharge(financed_cents, plan.surcharge_bp);
+    let total_financed_cents = finance::total_with_surcharge(financed_cents, surcharge_bp);
     let schedule =
-        finance::build_schedule(total_financed_cents, plan.installments as u32, first_due);
+        finance::build_schedule(total_financed_cents, installments_count as u32, first_due);
+    if schedule.iter().any(|item| item.amount_cents <= 0) {
+        return Err(AppError::validation(
+            "El saldo a financiar es insuficiente para esa cantidad de cuotas",
+        ));
+    }
     Ok(Computed {
         sale_date,
         currency,
         price_cents: input.price_cents,
         down_payment_cents: input.down_payment_cents,
         financed_cents,
-        surcharge_bp: plan.surcharge_bp,
-        plan: Some(plan),
+        surcharge_bp,
+        plan,
         total_financed_cents,
         first_due_date: Some(first_due),
         schedule,
@@ -339,6 +373,8 @@ pub fn map_installment(row: &Row, today: NaiveDate) -> rusqlite::Result<Installm
     let due_str: String = row.get("due_date")?;
     let paid_str: Option<String> = row.get("paid_at")?;
     let amount_cents: i64 = row.get("amount_cents")?;
+    let paid_amount_cents: i64 = row.get("paid_amount_cents")?;
+    let has_late_payment: bool = row.get("has_late_payment")?;
     let late_fee_bp: i64 = row.get("late_fee_bp")?;
     let grace_days: i64 = row.get("grace_days")?;
     let bad_date = |e: chrono::ParseError| {
@@ -351,7 +387,7 @@ pub fn map_installment(row: &Row, today: NaiveDate) -> rusqlite::Result<Installm
         .transpose()
         .map_err(bad_date)?;
     let status = finance::installment_status(due, paid, today, grace_days);
-    let pending_late_fee_cents = if status == InstallmentStatus::Overdue {
+    let pending_late_fee_cents = if status == InstallmentStatus::Overdue && !has_late_payment {
         finance::late_fee(amount_cents, late_fee_bp, due, today, grace_days)
     } else {
         0
@@ -364,7 +400,8 @@ pub fn map_installment(row: &Row, today: NaiveDate) -> rusqlite::Result<Installm
         amount_cents,
         paid_at: paid_str,
         late_fee_cents: row.get("late_fee_cents")?,
-        paid_amount_cents: row.get("paid_amount_cents")?,
+        paid_amount_cents,
+        remaining_cents: (amount_cents - paid_amount_cents).max(0),
         status,
         days_late: finance::days_late(due, paid.unwrap_or(today)),
         pending_late_fee_cents,
@@ -376,11 +413,12 @@ fn installments_for(
     sale_id: i64,
     today: NaiveDate,
 ) -> AppResult<Vec<Installment>> {
-    let mut stmt = conn.prepare(
-        "SELECT i.*, s.late_fee_bp, s.grace_days
+    let mut stmt = conn.prepare(&format!(
+        "SELECT i.*, s.late_fee_bp, s.grace_days, {}
          FROM installments i JOIN sales s ON s.id = i.sale_id
          WHERE i.sale_id = ?1 ORDER BY i.number",
-    )?;
+        payments::HAS_LATE_PAYMENT_SQL
+    ))?;
     let rows = stmt.query_map([sale_id], |r| map_installment(r, today))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
@@ -434,10 +472,14 @@ fn load(conn: &Connection, id: i64, today: NaiveDate) -> AppResult<(Sale, Vec<In
                     created_at: r.get("created_at")?,
                     paid_installments: paid.len() as i64,
                     overdue_installments: overdue.len() as i64,
-                    paid_cents: down + paid.iter().map(|i| i.paid_amount_cents).sum::<i64>(),
-                    late_fees_paid_cents: paid.iter().map(|i| i.late_fee_cents).sum(),
-                    balance_cents: unpaid.iter().map(|i| i.amount_cents).sum(),
-                    overdue_cents: overdue.iter().map(|i| i.amount_cents).sum(),
+                    paid_cents: down
+                        + installments
+                            .iter()
+                            .map(|i| i.paid_amount_cents)
+                            .sum::<i64>(),
+                    late_fees_paid_cents: installments.iter().map(|i| i.late_fee_cents).sum(),
+                    balance_cents: unpaid.iter().map(|i| i.remaining_cents).sum(),
+                    overdue_cents: overdue.iter().map(|i| i.remaining_cents).sum(),
                     pending_late_fees_cents: overdue.iter().map(|i| i.pending_late_fee_cents).sum(),
                     next_due_date: unpaid.first().map(|i| i.due_date.clone()),
                 })

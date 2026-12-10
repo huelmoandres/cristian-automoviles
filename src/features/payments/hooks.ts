@@ -22,6 +22,21 @@ export function useRegisterPayment(onSuccess: () => void) {
   });
 }
 
+export function usePaymentsPreview(installmentIds: number[], paidAt: string) {
+  return useQuery({
+    queryKey: queryKeys.payments.previewMany(installmentIds, paidAt),
+    queryFn: () => api.previewPayments(installmentIds, paidAt),
+    enabled: installmentIds.length > 0 && ISO_DATE_PATTERN.test(paidAt),
+  });
+}
+
+export function useRegisterPayments(onSuccess: () => void) {
+  return useAppMutation((input: PaymentInput[]) => api.registerPayments(input), {
+    success: "Pago registrado",
+    onSuccess,
+  });
+}
+
 export function useDeletePayment(onSuccess: () => void) {
   return useAppMutation((id: number) => api.deletePayment(id), {
     success: "Pago anulado",

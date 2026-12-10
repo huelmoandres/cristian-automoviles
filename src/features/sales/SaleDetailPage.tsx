@@ -44,7 +44,13 @@ export function SaleDetailPage() {
       />
       <div className="space-y-6">
         <SaleAccount detail={detail.data} />
-        {!isCashSale(sale) && <PaymentsHistory payments={payments} currency={sale.currency} />}
+        {!isCashSale(sale) && (
+          <PaymentsHistory
+            payments={payments}
+            installments={detail.data.installments}
+            currency={sale.currency}
+          />
+        )}
       </div>
       <ConfirmDialog
         open={cancelOpen}

@@ -30,6 +30,8 @@ export const queryKeys = {
   payments: {
     preview: (installmentId: number, paidAt: string) =>
       ["payments", "preview", installmentId, paidAt] as const,
+    previewMany: (installmentIds: number[], paidAt: string) =>
+      ["payments", "preview-many", installmentIds, paidAt] as const,
   },
   collections: {
     list: (filter: DueFilter) => ["collections", "list", filter] as const,

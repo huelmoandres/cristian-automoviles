@@ -2,12 +2,30 @@
 import type { Currency } from "./Currency";
 import type { InstallmentStatus } from "./InstallmentStatus";
 
-export type DueInstallment = { installmentsCount: number, clientId: number, clientName: string, clientDocument: string, clientPhone: string | null, vehicleLabel: string, currency: Currency, id: number, saleId: number, number: number, dueDate: string, amountCents: number, paidAt: string | null, 
-/**
- * Recargo efectivamente cobrado.
- */
-lateFeeCents: number, paidAmountCents: number, status: InstallmentStatus, daysLate: number, 
-/**
- * Recargo que correspondería si se pagara hoy (solo cuotas vencidas impagas).
- */
-pendingLateFeeCents: number, };
+export type DueInstallment = {
+  installmentsCount: number;
+  clientId: number;
+  clientName: string;
+  clientDocument: string;
+  clientPhone: string | null;
+  vehicleLabel: string;
+  currency: Currency;
+  id: number;
+  saleId: number;
+  number: number;
+  dueDate: string;
+  amountCents: number;
+  paidAt: string | null;
+  /**
+   * Recargo efectivamente cobrado.
+   */
+  lateFeeCents: number;
+  paidAmountCents: number;
+  remainingCents: number;
+  status: InstallmentStatus;
+  daysLate: number;
+  /**
+   * Recargo que correspondería si se pagara hoy (solo cuotas vencidas impagas).
+   */
+  pendingLateFeeCents: number;
+};

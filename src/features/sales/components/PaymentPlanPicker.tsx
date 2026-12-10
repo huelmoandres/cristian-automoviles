@@ -7,10 +7,7 @@ import { usePlanSimulation } from "@/features/financing/hooks";
 import { formatMoney, formatPercent } from "@/lib/format";
 import { financedAmount, type SaleValues } from "../schema";
 
-/**
- * Planes de cuotas como tarjetas, con la cuota estimada para el saldo a financiar
- * (cálculo en Rust, el mismo que genera el cronograma final).
- */
+/** Choose custom terms or an optional saved plan with a Rust-calculated estimate. */
 export function PaymentPlanPicker({
   control,
   plans,
@@ -28,15 +25,22 @@ export function PaymentPlanPicker({
     (simulation.data ?? []).map((s) => [s.plan.id, s.installmentCents]),
   );
 
-  const options: Choice[] = plans.map((plan) => {
-    const installment = installmentByPlan.get(plan.id);
-    return {
-      value: String(plan.id),
-      title: plan.name,
-      description: `Recargo ${formatPercent(plan.surchargeBp)}`,
-      detail: installment ? `${formatMoney(installment, currency)} / mes` : undefined,
-    };
-  });
+  const options: Choice[] = [
+    {
+      value: "",
+      title: "Cuotas a medida",
+      description: "Elegí la cantidad y el recargo en esta venta",
+    },
+    ...plans.map((plan) => {
+      const installment = installmentByPlan.get(plan.id);
+      return {
+        value: String(plan.id),
+        title: plan.name,
+        description: `Recargo ${formatPercent(plan.surchargeBp)}`,
+        detail: installment ? `${formatMoney(installment, currency)} / mes` : undefined,
+      };
+    }),
+  ];
 
   return (
     <ChoiceCardsField

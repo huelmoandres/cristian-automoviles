@@ -91,7 +91,10 @@ export const api = {
   // Pagos
   previewPayment: (installmentId: number, paidAt: string) =>
     invoke<PaymentPreview>("preview_payment", { installmentId, paidAt }),
+  previewPayments: (installmentIds: number[], paidAt: string) =>
+    invoke<PaymentPreview[]>("preview_payments", { installmentIds, paidAt }),
   registerPayment: (input: PaymentInput) => invoke<SaleDetail>("register_payment", { input }),
+  registerPayments: (input: PaymentInput[]) => invoke<SaleDetail>("register_payments", { input }),
   deletePayment: (id: number) => invoke<SaleDetail>("delete_payment", { id }),
 
   // Cobranzas y tablero

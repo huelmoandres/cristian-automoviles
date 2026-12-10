@@ -13,6 +13,7 @@ const MIGRATION_SQL: &[&str] = &[
     include_str!("migrations/002_uruguay_defaults.sql"),
     include_str!("migrations/003_vehicle_cover.sql"),
     include_str!("migrations/004_fixed_currencies.sql"),
+    include_str!("migrations/005_payment_late_fee_decision.sql"),
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATION_SQL.len() as i64;
@@ -123,6 +124,45 @@ mod tests {
     #[test]
     fn migrations_are_valid() {
         assert!(super::migrations().validate().is_ok());
+    }
+
+    #[test]
+    fn payment_migration_preserves_existing_late_fee_charges_and_waivers() {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        super::migrations().to_version(&mut conn, 4).unwrap();
+        conn.execute_batch(
+            "INSERT INTO clients (id, first_name, last_name, document_number)
+                 VALUES (1, 'Ana', 'Pérez', '1234');
+             INSERT INTO vehicles (id, brand, model, year, condition, sale_price_cents, currency)
+                 VALUES (1, 'Toyota', 'Corolla', 2020, 'used', 400000, 'USD');
+             INSERT INTO sales (id, client_id, vehicle_id, sale_date, currency, price_cents,
+                 installments_count, late_fee_bp, grace_days)
+                 VALUES (1, 1, 1, '2026-01-01', 'USD', 400000, 4, 2000, 3);
+             INSERT INTO installments (id, sale_id, number, due_date, amount_cents)
+                 VALUES (1, 1, 1, '2026-01-10', 100000),
+                        (2, 1, 2, '2026-01-10', 100000),
+                        (3, 1, 3, '2026-01-10', 100000),
+                        (4, 1, 4, '2026-01-10', 100000);
+             INSERT INTO payments (id, sale_id, installment_id, paid_at, amount_cents, late_fee_cents)
+                 VALUES (1, 1, 1, '2026-01-10', 100000, 0),
+                        (2, 1, 2, '2026-01-14', 100000, 0),
+                        (3, 1, 3, '2026-01-11', 100000, 100),
+                        (4, 1, 4, '2026-01-13', 100000, 0);",
+        ).unwrap();
+        super::migrations().to_latest(&mut conn).unwrap();
+        let flags = conn
+            .prepare("SELECT late_fee_assessed FROM payments ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get::<_, i64>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(flags, vec![0, 1, 1, 0]);
+        assert_eq!(
+            conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+                .unwrap(),
+            super::SCHEMA_VERSION
+        );
     }
 
     #[test]

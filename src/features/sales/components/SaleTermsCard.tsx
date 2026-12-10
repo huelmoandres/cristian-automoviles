@@ -6,13 +6,14 @@ import {
   MoneyField,
   PercentField,
   SelectField,
+  TextField,
   TextareaField,
 } from "@/components/form/fields";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import type { Choice } from "@/components/ui/choice-cards";
 import { Field } from "@/components/ui/field";
 import { ValueBox } from "@/components/ui/value-box";
-import { PAYMENT_MODE, type PaymentMode } from "@/lib/constants";
+import { LIMITS, PAYMENT_MODE, type PaymentMode } from "@/lib/constants";
 import { formatMoney } from "@/lib/format";
 import { CURRENCY_OPTIONS } from "@/lib/labels";
 import { financedAmount, type SaleValues } from "../schema";
@@ -38,9 +39,9 @@ export function SaleTermsCard({
   control: Control<SaleValues>;
   plans: FinancingPlan[];
 }) {
-  const [currency, paymentMode, priceCents, downPaymentCents] = useWatch({
+  const [currency, paymentMode, priceCents, downPaymentCents, planId] = useWatch({
     control,
-    name: ["currency", "paymentMode", "priceCents", "downPaymentCents"],
+    name: ["currency", "paymentMode", "priceCents", "downPaymentCents", "planId"],
   });
   const isFinanced = paymentMode === PAYMENT_MODE.FINANCED;
 
@@ -88,6 +89,29 @@ export function SaleTermsCard({
               required
             />
             <PaymentPlanPicker control={control} plans={plans} />
+            {!planId && (
+              <>
+                <TextField
+                  control={control}
+                  name="installmentsCount"
+                  label="Cantidad de cuotas"
+                  required
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={LIMITS.MAX_INSTALLMENTS}
+                  step={1}
+                  hint="Definilas para esta venta"
+                />
+                <PercentField
+                  control={control}
+                  name="surchargeBp"
+                  label="Recargo de financiación"
+                  required
+                  hint="0% si no tiene recargo"
+                />
+              </>
+            )}
             <PercentField
               control={control}
               name="lateFeeBp"

@@ -44,11 +44,11 @@ export const PAYMENT_METHOD = {
   OTHER: "otro",
 } as const satisfies Record<string, PaymentMethod>;
 
-/** Forma de pago de una venta (solo frontend: en Rust, `planId: null` = contado). */
+/** Sale payment mode; financing can use a saved plan or custom terms. */
 export const PAYMENT_MODE = {
   /** Pago total en el acto. */
   CASH: "cash",
-  /** Entrega opcional + saldo en cuotas con un plan (contado + financiado). */
+  /** Optional down payment with the remaining balance paid in installments. */
   FINANCED: "financed",
 } as const;
 export type PaymentMode = (typeof PAYMENT_MODE)[keyof typeof PAYMENT_MODE];

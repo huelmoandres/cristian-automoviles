@@ -1,5 +1,6 @@
 import { HandCoins, Undo2 } from "lucide-react";
 import { useState } from "react";
+import type { Installment } from "@/bindings/Installment";
 import type { Payment } from "@/bindings/Payment";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -10,14 +11,26 @@ import { useDeletePayment } from "@/features/payments/hooks";
 import { formatDate, formatMoney } from "@/lib/format";
 import { PAYMENT_METHOD_LABEL } from "@/lib/labels";
 
-export function PaymentsHistory({ payments, currency }: { payments: Payment[]; currency: string }) {
+export function PaymentsHistory({
+  payments,
+  installments,
+  currency,
+}: {
+  payments: Payment[];
+  installments: Installment[];
+  currency: string;
+}) {
   const [undoing, setUndoing] = useState<Payment | null>(null);
   const remove = useDeletePayment(() => setUndoing(null));
   const money = (cents: number) => formatMoney(cents, currency);
+  const installmentsById = new Map(installments.map((i) => [i.id, i]));
 
   return (
     <Card>
-      <CardHeader title="Pagos registrados" description="Cuotas cobradas, con sus recargos" />
+      <CardHeader
+        title="Pagos registrados"
+        description="Pagos y adelantos de cuotas, con sus recargos"
+      />
       {payments.length === 0 ? (
         <EmptyState icon={HandCoins} title="Todavía no hay pagos de cuotas" />
       ) : (
@@ -34,24 +47,48 @@ export function PaymentsHistory({ payments, currency }: { payments: Payment[]; c
             </tr>
           </THead>
           <TBody>
-            {payments.map((p) => (
-              <TR key={p.id}>
-                <TD>{formatDate(p.paidAt)}</TD>
-                <TD>N° {p.installmentNumber}</TD>
-                <TD>
-                  {PAYMENT_METHOD_LABEL[p.method]}
-                  {p.notes && <div className="text-xs text-slate-500">{p.notes}</div>}
-                </TD>
-                <TD className="text-right">{money(p.amountCents)}</TD>
-                <TD className="text-right">{p.lateFeeCents > 0 ? money(p.lateFeeCents) : "—"}</TD>
-                <TD className="text-right font-medium">{money(p.amountCents + p.lateFeeCents)}</TD>
-                <TD className="text-right">
-                  <Button size="sm" variant="ghost" onClick={() => setUndoing(p)}>
-                    <Undo2 /> Anular
-                  </Button>
-                </TD>
-              </TR>
-            ))}
+            {payments.map((p) => {
+              const installment = installmentsById.get(p.installmentId);
+              const isPartial = installment != null && p.amountCents < installment.amountCents;
+              const isAdvance = installment != null && p.paidAt < installment.dueDate;
+              const label = isAdvance
+                ? isPartial
+                  ? "Adelanto parcial"
+                  : "Adelanto"
+                : isPartial
+                  ? "Pago parcial"
+                  : null;
+
+              return (
+                <TR key={p.id}>
+                  <TD>{formatDate(p.paidAt)}</TD>
+                  <TD>
+                    N° {p.installmentNumber}
+                    {label && (
+                      <div
+                        className={isAdvance ? "text-xs text-green-700" : "text-xs text-blue-700"}
+                      >
+                        {label}
+                      </div>
+                    )}
+                  </TD>
+                  <TD>
+                    {PAYMENT_METHOD_LABEL[p.method]}
+                    {p.notes && <div className="text-xs text-slate-500">{p.notes}</div>}
+                  </TD>
+                  <TD className="text-right">{money(p.amountCents)}</TD>
+                  <TD className="text-right">{p.lateFeeCents > 0 ? money(p.lateFeeCents) : "—"}</TD>
+                  <TD className="text-right font-medium">
+                    {money(p.amountCents + p.lateFeeCents)}
+                  </TD>
+                  <TD className="text-right">
+                    <Button size="sm" variant="ghost" onClick={() => setUndoing(p)}>
+                      <Undo2 /> Anular
+                    </Button>
+                  </TD>
+                </TR>
+              );
+            })}
           </TBody>
         </Table>
       )}
@@ -63,8 +100,8 @@ export function PaymentsHistory({ payments, currency }: { payments: Payment[]; c
         title="Anular pago"
         confirmLabel="Anular pago"
       >
-        La cuota N° {undoing?.installmentNumber} volverá a quedar impaga. Usalo solo para corregir
-        un pago cargado por error.
+        Se anulará únicamente este pago de la cuota N° {undoing?.installmentNumber}. Los demás
+        abonos se conservarán y se recalculará el saldo pendiente.
       </ConfirmDialog>
     </Card>
   );

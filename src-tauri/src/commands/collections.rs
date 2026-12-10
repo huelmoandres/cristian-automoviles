@@ -5,6 +5,7 @@ use tauri::State;
 use ts_rs::TS;
 
 use super::{clean, fmt_date, today};
+use crate::commands::payments::HAS_LATE_PAYMENT_SQL;
 use crate::commands::sales::{map_installment, Installment};
 use crate::commands::vehicles;
 use crate::domain::finance::InstallmentStatus;
@@ -46,7 +47,8 @@ pub fn unpaid(conn: &Connection, today: NaiveDate) -> AppResult<Vec<DueInstallme
     let mut stmt = conn.prepare(&format!(
         "SELECT i.*, s.late_fee_bp, s.grace_days, s.currency, s.installments_count,
                 c.id AS client_id, c.first_name || ' ' || c.last_name AS client_name,
-                c.document_number AS client_document, c.phone AS client_phone, {}
+                c.document_number AS client_document, c.phone AS client_phone, {},
+                {HAS_LATE_PAYMENT_SQL}
          FROM installments i
          JOIN sales s ON s.id = i.sale_id
          JOIN clients c ON c.id = s.client_id

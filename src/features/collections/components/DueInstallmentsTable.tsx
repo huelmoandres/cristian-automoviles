@@ -14,6 +14,7 @@ import { LateFeeCell } from "./LateFeeCell";
 
 function toPaymentTarget(d: DueInstallment): PaymentTarget {
   return {
+    saleId: d.saleId,
     installmentId: d.id,
     number: d.number,
     installmentsCount: d.installmentsCount,
@@ -35,7 +36,7 @@ export function DueInstallmentsTable({ items }: { items: DueInstallment[] }) {
             <TH>Vehículo</TH>
             <TH>Cuota</TH>
             <TH>Vencimiento</TH>
-            <TH className="text-right">Importe</TH>
+            <TH className="text-right">Saldo pendiente</TH>
             <TH className="text-right">Recargo</TH>
             <TH>Estado</TH>
             <TH />
@@ -69,12 +70,22 @@ export function DueInstallmentsTable({ items }: { items: DueInstallment[] }) {
                   </div>
                 )}
               </TD>
-              <TD className="text-right font-medium">{formatMoney(d.amountCents, d.currency)}</TD>
+              <TD className="text-right">
+                <div className="font-medium">{formatMoney(d.remainingCents, d.currency)}</div>
+                {d.paidAmountCents > 0 && (
+                  <div className="text-xs text-slate-500">
+                    Abonado: {formatMoney(d.paidAmountCents, d.currency)}
+                  </div>
+                )}
+              </TD>
               <TD className="text-right">
                 <LateFeeCell installment={d} currency={d.currency} />
               </TD>
               <TD>
                 <StatusBadge meta={INSTALLMENT_STATUS_META[d.status]} />
+                {d.paidAmountCents > 0 && d.paidAmountCents < d.amountCents && (
+                  <div className="mt-1 text-xs text-blue-700">Pago parcial</div>
+                )}
               </TD>
               <TD className="text-right">
                 <Button size="sm" onClick={() => setPaying(toPaymentTarget(d))}>
